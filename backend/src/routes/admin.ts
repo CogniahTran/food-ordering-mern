@@ -5,6 +5,8 @@ import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import multer from 'multer';
 import cloud from '../config/cloudinary.js';
 import { sseBroadcast } from '../realtime/sse.js';
+import { getPagination } from '../utils/pagination.js';
+import { normalizeOrders } from '../utils/orders.js';
 
 const upload = multer({ storage: multer.memoryStorage() });
 const r = Router();
@@ -32,50 +34,28 @@ r.delete('/foods/:id', async (req, res) => {
 
 // Orders list + pagination/filter
 r.get('/orders', async (req, res) => {
-  const { page='1', limit='10', status } = req.query as any;
-  const filter:any = {}; if (status) filter.status = status;
-  const skip = (parseInt(page)-1) * parseInt(limit);
-  const lim  = parseInt(limit);
+  const { status, page, limit } = req.query as any;
+  const filter:any = {};
+  if (status) filter.status = status;
+
+  const { page: currentPage, limit: pageSize, skip } = getPagination({ page, limit }, { limit: 10 });
 
   // populate để fallback nếu thiếu snapshot
   const raw = await Order.find(filter)
     .sort({ createdAt: -1 })
     .skip(skip)
-    .limit(lim)
+    .limit(pageSize)
     .populate('items.food')
     .lean();
 
-  const items = raw.map((o:any) => {
-    // chuẩn hoá từng item
-    const displayItems = (o.items || []).map((it:any) => {
-      const name  = it?.name ?? it?.food?.name ?? '(món đã xoá)';
-      const price = Number(it?.price ?? it?.food?.price ?? 0);
-      const qty   = Number(it?.qty ?? 0);
-      return { name, price, qty, note: it?.note ?? '' };
-    });
-
-    const computedTotal = displayItems.reduce((s:number, it:any) => s + it.price * it.qty, 0);
-    const total = Number(o.total ?? computedTotal);
-
-    return {
-      id: String(o._id),
-      userName: o.userName ?? '',
-      address:  o.address  ?? '',
-      phone:    o.phone    ?? '',
-      status:   o.status   ?? 'pending',
-      createdAt: o.createdAt,
-      total,
-      items: displayItems,
-    };
-  });
-
+  const items = normalizeOrders(raw);
   const totalDocs = await Order.countDocuments(filter);
 
   res.json({
     items,
     total: totalDocs,
-    page: parseInt(page),
-    pages: Math.ceil(totalDocs / lim)
+    page: currentPage,
+    pages: Math.ceil(totalDocs / pageSize)
   });
 });
 
