@@ -12,8 +12,11 @@ export default function Foods(){
   useEffect(()=>{ load(); },[]);
 
   async function uploadFile(f: File){
-    const fd = new FormData(); fd.append('file', f);
-    const { data } = await api.post('/admin/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' }});
+    const fd = new FormData();
+    fd.append('file', f);
+    // axios will automatically set the correct multipart boundary header.
+    // Setting it manually strips the boundary and makes Multer ignore the payload.
+    const { data } = await api.post('/admin/upload', fd);
     return data.url as string;
   }
   async function onFile(e: React.ChangeEvent<HTMLInputElement>){
